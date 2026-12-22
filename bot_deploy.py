@@ -3574,6 +3574,11 @@ def init_db():
                 set_name=excluded.set_name,
                 league=excluded.league
         """, (p["id"], p["name"], p["role"], p["base_price"], p["nationality"], p["set"], p["set_name"], p.get("league", "IPL")))
+    # Remove stale player IDs (e.g. old ID 50) that are no longer in EMBEDDED_PLAYERS
+    valid_ids = [p["id"] for p in EMBEDDED_PLAYERS]
+    if valid_ids:
+        ph = ",".join("?" for _ in valid_ids)
+        c.execute(f"DELETE FROM master_players WHERE player_id NOT IN ({ph})", tuple(valid_ids))
     db.commit()
     db.close()
 
