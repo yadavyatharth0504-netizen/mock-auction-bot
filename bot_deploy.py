@@ -33,7 +33,7 @@ IPL_TEAMS = ["CSK", "MI", "RCB", "KKR", "SRH", "RR", "DC", "PBKS", "GT", "LSG"]
 WPL_TEAMS = ["MI-W", "DC-W", "RCB-W", "UPW", "GG"]
 
 # ==============================================================================
-# EMBEDDED 338 PLAYERS DATA (250 IPL + 88 WPL — NO EXTERNAL FILE NEEDED!)
+# EMBEDDED 337 PLAYERS DATA (249 IPL + 88 WPL — IPL 2027 & WPL UPDATE)
 # ==============================================================================
 EMBEDDED_PLAYERS = [
   {
@@ -342,8 +342,8 @@ EMBEDDED_PLAYERS = [
     "role": "Allrounder",
     "base_price": 4.0,
     "nationality": "Indian",
-    "set": 2,
-    "set_name": "IPL Set 2 (4 Cr)",
+    "set": 3,
+    "set_name": "IPL Set 3 (4 Cr)",
     "league": "IPL"
   },
   {
@@ -352,8 +352,8 @@ EMBEDDED_PLAYERS = [
     "role": "Allrounder",
     "base_price": 4.0,
     "nationality": "Indian",
-    "set": 2,
-    "set_name": "IPL Set 2 (4 Cr)",
+    "set": 3,
+    "set_name": "IPL Set 3 (4 Cr)",
     "league": "IPL"
   },
   {
@@ -362,8 +362,8 @@ EMBEDDED_PLAYERS = [
     "role": "Allrounder",
     "base_price": 4.0,
     "nationality": "Indian",
-    "set": 2,
-    "set_name": "IPL Set 2 (4 Cr)",
+    "set": 3,
+    "set_name": "IPL Set 3 (4 Cr)",
     "league": "IPL"
   },
   {
@@ -372,8 +372,8 @@ EMBEDDED_PLAYERS = [
     "role": "Allrounder",
     "base_price": 4.0,
     "nationality": "Indian",
-    "set": 2,
-    "set_name": "IPL Set 2 (4 Cr)",
+    "set": 3,
+    "set_name": "IPL Set 3 (4 Cr)",
     "league": "IPL"
   },
   {
@@ -382,8 +382,8 @@ EMBEDDED_PLAYERS = [
     "role": "Allrounder",
     "base_price": 4.0,
     "nationality": "Indian",
-    "set": 2,
-    "set_name": "IPL Set 2 (4 Cr)",
+    "set": 3,
+    "set_name": "IPL Set 3 (4 Cr)",
     "league": "IPL"
   },
   {
@@ -392,8 +392,8 @@ EMBEDDED_PLAYERS = [
     "role": "Allrounder",
     "base_price": 4.0,
     "nationality": "Indian",
-    "set": 2,
-    "set_name": "IPL Set 2 (4 Cr)",
+    "set": 3,
+    "set_name": "IPL Set 3 (4 Cr)",
     "league": "IPL"
   },
   {
@@ -402,8 +402,8 @@ EMBEDDED_PLAYERS = [
     "role": "Allrounder",
     "base_price": 4.0,
     "nationality": "Indian",
-    "set": 2,
-    "set_name": "IPL Set 2 (4 Cr)",
+    "set": 3,
+    "set_name": "IPL Set 3 (4 Cr)",
     "league": "IPL"
   },
   {
@@ -412,8 +412,8 @@ EMBEDDED_PLAYERS = [
     "role": "Allrounder",
     "base_price": 4.0,
     "nationality": "Foreigner",
-    "set": 2,
-    "set_name": "IPL Set 2 (4 Cr)",
+    "set": 3,
+    "set_name": "IPL Set 3 (4 Cr)",
     "league": "IPL"
   },
   {
@@ -422,8 +422,8 @@ EMBEDDED_PLAYERS = [
     "role": "Allrounder",
     "base_price": 4.0,
     "nationality": "Foreigner",
-    "set": 2,
-    "set_name": "IPL Set 2 (4 Cr)",
+    "set": 3,
+    "set_name": "IPL Set 3 (4 Cr)",
     "league": "IPL"
   },
   {
@@ -432,8 +432,8 @@ EMBEDDED_PLAYERS = [
     "role": "Allrounder",
     "base_price": 4.0,
     "nationality": "Foreigner",
-    "set": 2,
-    "set_name": "IPL Set 2 (4 Cr)",
+    "set": 3,
+    "set_name": "IPL Set 3 (4 Cr)",
     "league": "IPL"
   },
   {
@@ -442,8 +442,8 @@ EMBEDDED_PLAYERS = [
     "role": "Allrounder",
     "base_price": 4.0,
     "nationality": "Foreigner",
-    "set": 2,
-    "set_name": "IPL Set 2 (4 Cr)",
+    "set": 3,
+    "set_name": "IPL Set 3 (4 Cr)",
     "league": "IPL"
   },
   {
@@ -452,8 +452,8 @@ EMBEDDED_PLAYERS = [
     "role": "Allrounder",
     "base_price": 4.0,
     "nationality": "Foreigner",
-    "set": 2,
-    "set_name": "IPL Set 2 (4 Cr)",
+    "set": 3,
+    "set_name": "IPL Set 3 (4 Cr)",
     "league": "IPL"
   },
   {
@@ -792,8 +792,8 @@ EMBEDDED_PLAYERS = [
     "role": "Wicketkeeper",
     "base_price": 2.0,
     "nationality": "Indian",
-    "set": 5,
-    "set_name": "IPL Set 5 (2 Cr)",
+    "set": 6,
+    "set_name": "IPL Set 6 (2 Cr)",
     "league": "IPL"
   },
   {
@@ -802,8 +802,8 @@ EMBEDDED_PLAYERS = [
     "role": "Wicketkeeper",
     "base_price": 2.0,
     "nationality": "Indian",
-    "set": 5,
-    "set_name": "IPL Set 5 (2 Cr)",
+    "set": 6,
+    "set_name": "IPL Set 6 (2 Cr)",
     "league": "IPL"
   },
   {
@@ -812,8 +812,8 @@ EMBEDDED_PLAYERS = [
     "role": "Wicketkeeper",
     "base_price": 2.0,
     "nationality": "Indian",
-    "set": 5,
-    "set_name": "IPL Set 5 (2 Cr)",
+    "set": 6,
+    "set_name": "IPL Set 6 (2 Cr)",
     "league": "IPL"
   },
   {
@@ -822,8 +822,8 @@ EMBEDDED_PLAYERS = [
     "role": "Wicketkeeper",
     "base_price": 2.0,
     "nationality": "Foreigner",
-    "set": 5,
-    "set_name": "IPL Set 5 (2 Cr)",
+    "set": 6,
+    "set_name": "IPL Set 6 (2 Cr)",
     "league": "IPL"
   },
   {
@@ -832,8 +832,8 @@ EMBEDDED_PLAYERS = [
     "role": "Wicketkeeper",
     "base_price": 2.0,
     "nationality": "Foreigner",
-    "set": 5,
-    "set_name": "IPL Set 5 (2 Cr)",
+    "set": 6,
+    "set_name": "IPL Set 6 (2 Cr)",
     "league": "IPL"
   },
   {
@@ -842,8 +842,8 @@ EMBEDDED_PLAYERS = [
     "role": "Wicketkeeper",
     "base_price": 1.0,
     "nationality": "Indian",
-    "set": 5,
-    "set_name": "IPL Set 5 (1 Cr)",
+    "set": 6,
+    "set_name": "IPL Set 6 (1 Cr)",
     "league": "IPL"
   },
   {
@@ -852,8 +852,8 @@ EMBEDDED_PLAYERS = [
     "role": "Wicketkeeper",
     "base_price": 1.0,
     "nationality": "Indian",
-    "set": 5,
-    "set_name": "IPL Set 5 (1 Cr)",
+    "set": 6,
+    "set_name": "IPL Set 6 (1 Cr)",
     "league": "IPL"
   },
   {
@@ -862,8 +862,8 @@ EMBEDDED_PLAYERS = [
     "role": "Wicketkeeper",
     "base_price": 1.0,
     "nationality": "Indian",
-    "set": 5,
-    "set_name": "IPL Set 5 (1 Cr)",
+    "set": 6,
+    "set_name": "IPL Set 6 (1 Cr)",
     "league": "IPL"
   },
   {
@@ -872,8 +872,8 @@ EMBEDDED_PLAYERS = [
     "role": "Wicketkeeper",
     "base_price": 1.0,
     "nationality": "Indian",
-    "set": 5,
-    "set_name": "IPL Set 5 (1 Cr)",
+    "set": 6,
+    "set_name": "IPL Set 6 (1 Cr)",
     "league": "IPL"
   },
   {
@@ -1222,8 +1222,8 @@ EMBEDDED_PLAYERS = [
     "role": "Bowler",
     "base_price": 1.0,
     "nationality": "Indian",
-    "set": 8,
-    "set_name": "IPL Set 8 (1 Cr)",
+    "set": 9,
+    "set_name": "IPL Set 9 (1 Cr)",
     "league": "IPL"
   },
   {
@@ -1232,8 +1232,8 @@ EMBEDDED_PLAYERS = [
     "role": "Bowler",
     "base_price": 1.0,
     "nationality": "Indian",
-    "set": 8,
-    "set_name": "IPL Set 8 (1 Cr)",
+    "set": 9,
+    "set_name": "IPL Set 9 (1 Cr)",
     "league": "IPL"
   },
   {
@@ -1242,8 +1242,8 @@ EMBEDDED_PLAYERS = [
     "role": "Bowler",
     "base_price": 1.0,
     "nationality": "Indian",
-    "set": 8,
-    "set_name": "IPL Set 8 (1 Cr)",
+    "set": 9,
+    "set_name": "IPL Set 9 (1 Cr)",
     "league": "IPL"
   },
   {
@@ -1252,8 +1252,8 @@ EMBEDDED_PLAYERS = [
     "role": "Bowler",
     "base_price": 1.0,
     "nationality": "Indian",
-    "set": 8,
-    "set_name": "IPL Set 8 (1 Cr)",
+    "set": 9,
+    "set_name": "IPL Set 9 (1 Cr)",
     "league": "IPL"
   },
   {
@@ -1262,8 +1262,8 @@ EMBEDDED_PLAYERS = [
     "role": "Bowler",
     "base_price": 1.0,
     "nationality": "Indian",
-    "set": 8,
-    "set_name": "IPL Set 8 (1 Cr)",
+    "set": 9,
+    "set_name": "IPL Set 9 (1 Cr)",
     "league": "IPL"
   },
   {
@@ -1272,8 +1272,8 @@ EMBEDDED_PLAYERS = [
     "role": "Bowler",
     "base_price": 1.0,
     "nationality": "Indian",
-    "set": 8,
-    "set_name": "IPL Set 8 (1 Cr)",
+    "set": 9,
+    "set_name": "IPL Set 9 (1 Cr)",
     "league": "IPL"
   },
   {
@@ -1282,8 +1282,8 @@ EMBEDDED_PLAYERS = [
     "role": "Bowler",
     "base_price": 1.0,
     "nationality": "Indian",
-    "set": 8,
-    "set_name": "IPL Set 8 (1 Cr)",
+    "set": 9,
+    "set_name": "IPL Set 9 (1 Cr)",
     "league": "IPL"
   },
   {
@@ -1292,8 +1292,8 @@ EMBEDDED_PLAYERS = [
     "role": "Bowler",
     "base_price": 1.0,
     "nationality": "Indian",
-    "set": 8,
-    "set_name": "IPL Set 8 (1 Cr)",
+    "set": 9,
+    "set_name": "IPL Set 9 (1 Cr)",
     "league": "IPL"
   },
   {
@@ -1692,8 +1692,8 @@ EMBEDDED_PLAYERS = [
     "role": "Bowler",
     "base_price": 0.5,
     "nationality": "Foreigner",
-    "set": 11,
-    "set_name": "IPL Set 11 (0.5 Cr)",
+    "set": 12,
+    "set_name": "IPL Set 12 (0.5 Cr)",
     "league": "IPL"
   },
   {
@@ -1702,8 +1702,8 @@ EMBEDDED_PLAYERS = [
     "role": "Bowler",
     "base_price": 0.5,
     "nationality": "Foreigner",
-    "set": 11,
-    "set_name": "IPL Set 11 (0.5 Cr)",
+    "set": 12,
+    "set_name": "IPL Set 12 (0.5 Cr)",
     "league": "IPL"
   },
   {
@@ -1712,8 +1712,8 @@ EMBEDDED_PLAYERS = [
     "role": "Bowler",
     "base_price": 0.5,
     "nationality": "Foreigner",
-    "set": 11,
-    "set_name": "IPL Set 11 (0.5 Cr)",
+    "set": 12,
+    "set_name": "IPL Set 12 (0.5 Cr)",
     "league": "IPL"
   },
   {
@@ -2082,8 +2082,8 @@ EMBEDDED_PLAYERS = [
     "role": "Allrounder",
     "base_price": 1.0,
     "nationality": "Indian",
-    "set": 14,
-    "set_name": "IPL Set 14 (1 Cr)",
+    "set": 15,
+    "set_name": "IPL Set 15 (1 Cr)",
     "league": "IPL"
   },
   {
@@ -2092,8 +2092,8 @@ EMBEDDED_PLAYERS = [
     "role": "Allrounder",
     "base_price": 1.0,
     "nationality": "Indian",
-    "set": 14,
-    "set_name": "IPL Set 14 (1 Cr)",
+    "set": 15,
+    "set_name": "IPL Set 15 (1 Cr)",
     "league": "IPL"
   },
   {
@@ -2102,8 +2102,8 @@ EMBEDDED_PLAYERS = [
     "role": "Allrounder",
     "base_price": 1.0,
     "nationality": "Foreigner",
-    "set": 14,
-    "set_name": "IPL Set 14 (1 Cr)",
+    "set": 15,
+    "set_name": "IPL Set 15 (1 Cr)",
     "league": "IPL"
   },
   {
@@ -2112,8 +2112,8 @@ EMBEDDED_PLAYERS = [
     "role": "Allrounder",
     "base_price": 1.0,
     "nationality": "Foreigner",
-    "set": 14,
-    "set_name": "IPL Set 14 (1 Cr)",
+    "set": 15,
+    "set_name": "IPL Set 15 (1 Cr)",
     "league": "IPL"
   },
   {
@@ -2122,8 +2122,8 @@ EMBEDDED_PLAYERS = [
     "role": "Allrounder",
     "base_price": 1.0,
     "nationality": "Foreigner",
-    "set": 14,
-    "set_name": "IPL Set 14 (1 Cr)",
+    "set": 15,
+    "set_name": "IPL Set 15 (1 Cr)",
     "league": "IPL"
   },
   {
@@ -2132,8 +2132,8 @@ EMBEDDED_PLAYERS = [
     "role": "Allrounder",
     "base_price": 1.0,
     "nationality": "Foreigner",
-    "set": 14,
-    "set_name": "IPL Set 14 (1 Cr)",
+    "set": 15,
+    "set_name": "IPL Set 15 (1 Cr)",
     "league": "IPL"
   },
   {
@@ -3222,8 +3222,8 @@ EMBEDDED_PLAYERS = [
     "role": "Allrounder",
     "base_price": 0.5,
     "nationality": "Indian",
-    "set": 6,
-    "set_name": "WPL Set 6 (0.5 Cr)",
+    "set": 7,
+    "set_name": "WPL Set 7 (0.5 Cr)",
     "league": "WPL"
   },
   {
@@ -3232,8 +3232,8 @@ EMBEDDED_PLAYERS = [
     "role": "Allrounder",
     "base_price": 0.5,
     "nationality": "Indian",
-    "set": 6,
-    "set_name": "WPL Set 6 (0.5 Cr)",
+    "set": 7,
+    "set_name": "WPL Set 7 (0.5 Cr)",
     "league": "WPL"
   },
   {
@@ -3242,8 +3242,8 @@ EMBEDDED_PLAYERS = [
     "role": "Wicketkeeper",
     "base_price": 0.5,
     "nationality": "Indian",
-    "set": 6,
-    "set_name": "WPL Set 6 (0.5 Cr)",
+    "set": 7,
+    "set_name": "WPL Set 7 (0.5 Cr)",
     "league": "WPL"
   },
   {
@@ -3252,8 +3252,8 @@ EMBEDDED_PLAYERS = [
     "role": "Batter",
     "base_price": 0.5,
     "nationality": "Indian",
-    "set": 6,
-    "set_name": "WPL Set 6 (0.5 Cr)",
+    "set": 7,
+    "set_name": "WPL Set 7 (0.5 Cr)",
     "league": "WPL"
   },
   {
@@ -3262,8 +3262,8 @@ EMBEDDED_PLAYERS = [
     "role": "Wicketkeeper",
     "base_price": 0.5,
     "nationality": "Indian",
-    "set": 6,
-    "set_name": "WPL Set 6 (0.5 Cr)",
+    "set": 7,
+    "set_name": "WPL Set 7 (0.5 Cr)",
     "league": "WPL"
   },
   {
@@ -3272,8 +3272,8 @@ EMBEDDED_PLAYERS = [
     "role": "Allrounder",
     "base_price": 0.5,
     "nationality": "Indian",
-    "set": 6,
-    "set_name": "WPL Set 6 (0.5 Cr)",
+    "set": 7,
+    "set_name": "WPL Set 7 (0.5 Cr)",
     "league": "WPL"
   },
   {
@@ -3282,8 +3282,8 @@ EMBEDDED_PLAYERS = [
     "role": "Wicketkeeper",
     "base_price": 0.5,
     "nationality": "Indian",
-    "set": 6,
-    "set_name": "WPL Set 6 (0.5 Cr)",
+    "set": 7,
+    "set_name": "WPL Set 7 (0.5 Cr)",
     "league": "WPL"
   },
   {
@@ -3292,8 +3292,8 @@ EMBEDDED_PLAYERS = [
     "role": "Allrounder",
     "base_price": 0.5,
     "nationality": "Indian",
-    "set": 6,
-    "set_name": "WPL Set 6 (0.5 Cr)",
+    "set": 7,
+    "set_name": "WPL Set 7 (0.5 Cr)",
     "league": "WPL"
   },
   {
@@ -3302,8 +3302,8 @@ EMBEDDED_PLAYERS = [
     "role": "Batter",
     "base_price": 0.5,
     "nationality": "Indian",
-    "set": 6,
-    "set_name": "WPL Set 6 (0.5 Cr)",
+    "set": 7,
+    "set_name": "WPL Set 7 (0.5 Cr)",
     "league": "WPL"
   },
   {
@@ -3312,8 +3312,8 @@ EMBEDDED_PLAYERS = [
     "role": "Bowler",
     "base_price": 0.5,
     "nationality": "Indian",
-    "set": 6,
-    "set_name": "WPL Set 6 (0.5 Cr)",
+    "set": 7,
+    "set_name": "WPL Set 7 (0.5 Cr)",
     "league": "WPL"
   },
   {
@@ -3322,8 +3322,8 @@ EMBEDDED_PLAYERS = [
     "role": "Bowler",
     "base_price": 0.5,
     "nationality": "Indian",
-    "set": 6,
-    "set_name": "WPL Set 6 (0.5 Cr)",
+    "set": 7,
+    "set_name": "WPL Set 7 (0.5 Cr)",
     "league": "WPL"
   },
   {
@@ -3332,8 +3332,8 @@ EMBEDDED_PLAYERS = [
     "role": "Allrounder",
     "base_price": 0.5,
     "nationality": "Indian",
-    "set": 6,
-    "set_name": "WPL Set 6 (0.5 Cr)",
+    "set": 7,
+    "set_name": "WPL Set 7 (0.5 Cr)",
     "league": "WPL"
   },
   {
@@ -3342,8 +3342,8 @@ EMBEDDED_PLAYERS = [
     "role": "Allrounder",
     "base_price": 0.5,
     "nationality": "Indian",
-    "set": 6,
-    "set_name": "WPL Set 6 (0.5 Cr)",
+    "set": 7,
+    "set_name": "WPL Set 7 (0.5 Cr)",
     "league": "WPL"
   },
   {
