@@ -5021,6 +5021,62 @@ def render_set11_Menu(session: dict) -> Tuple[str, InlineKeyboardMarkup]:
         ])
         return text, InlineKeyboardMarkup(buttons)
 
+async def _start_set11_session_for_team(update: Update, context: ContextTypes.DEFAULT_TYPE, chat_id: int, user_id: int, auction_id: str, team_name: str, edit_msg: bool = False):
+    conn = get_db_connection()
+    team_row = conn.execute(
+        "SELECT * FROM auction_teams WHERE auction_id = ? AND team_name = ?",
+        (auction_id, team_name)
+    ).fetchone()
+    if not team_row:
+        conn.close()
+        msg = f"❌ Team `{team_name}` not found in Auction `{auction_id}`."
+        if edit_msg and update.callback_query:
+            await update.callback_query.answer(msg, show_alert=True)
+        else:
+            await update.message.reply_text(msg, parse_mode=ParseMode.MARKDOWN)
+        return
+
+    rows = conn.execute("""
+        SELECT m.* FROM master_players m
+        JOIN auction_purchases ap ON m.player_id = ap.player_id
+        WHERE ap.auction_id = ? AND ap.team_name = ?
+        ORDER BY m.player_id ASC
+    """, (auction_id, team_name)).fetchall()
+    conn.close()
+
+    squad = [dict(r) for r in rows]
+    if len(squad) < 11:
+        msg = f"❌ Squad (*{team_name}*) only has {len(squad)} players. At least 11 players are required!"
+        if edit_msg and update.callback_query:
+            await update.callback_query.answer(msg, show_alert=True)
+        else:
+            await update.message.reply_text(msg, parse_mode=ParseMode.MARKDOWN)
+        return
+
+    existing_xi = json.loads(team_row["playing_11"] or "[]")
+    existing_imp = json.loads(team_row["impact_players"] or "[]")
+    owned_ids = {p["player_id"] for p in squad}
+    existing_xi = [pid for pid in existing_xi if pid in owned_ids]
+    existing_imp = [pid for pid in existing_imp if pid in owned_ids and pid not in existing_xi]
+
+    session = {
+        "auction_id": auction_id,
+        "team_name": team_name,
+        "stage": "XI",
+        "squad": squad,
+        "xi_ids": existing_xi,
+        "impact_ids": existing_imp,
+    }
+    set11_sessions[(chat_id, user_id)] = session
+
+    text, markup = render_set11_Menu(session)
+    if edit_msg and update.callback_query:
+        await update.callback_query.answer()
+        await update.callback_query.edit_message_text(text, reply_markup=markup, parse_mode=ParseMode.MARKDOWN)
+    else:
+        await update.message.reply_text(text, reply_markup=markup, parse_mode=ParseMode.MARKDOWN)
+
+
 async def set11_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
     chat_id = update.effective_chat.id
     user_id = update.effective_user.id
@@ -5047,50 +5103,41 @@ async def set11_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
         await update.message.reply_text("📌 Usage: `/set11 <auction_id>` (e.g., `/set11 AUC-1A2B3C`)", parse_mode=ParseMode.MARKDOWN)
         return
 
-    team_row = conn.execute(
-        "SELECT * FROM auction_teams WHERE auction_id = ? AND owner_id = ?",
-        (auction_id, user_id)
-    ).fetchone()
-    if not team_row:
-        conn.close()
-        await update.message.reply_text(f"❌ You do not own a team in Auction `{auction_id}`.", parse_mode=ParseMode.MARKDOWN)
-        return
-
-    team_name = team_row["team_name"]
-    rows = conn.execute("""
-        SELECT m.* FROM master_players m
-        JOIN auction_purchases ap ON m.player_id = ap.player_id
-        WHERE ap.auction_id = ? AND ap.team_name = ?
-        ORDER BY m.player_id ASC
-    """, (auction_id, team_name)).fetchall()
+    auc_row = conn.execute("SELECT * FROM auctions WHERE auction_id = ?", (auction_id,)).fetchone()
+    teams_rows = conn.execute(
+        "SELECT * FROM auction_teams WHERE auction_id = ? ORDER BY team_name ASC",
+        (auction_id,)
+    ).fetchall()
     conn.close()
 
-    squad = [dict(r) for r in rows]
-    if len(squad) < 11:
+    if not auc_row or not teams_rows:
+        await update.message.reply_text(f"❌ Auction `{auction_id}` not found or has no saved teams.", parse_mode=ParseMode.MARKDOWN)
+        return
+
+    # If user is the Auctioneer of this auction, show team selection buttons (up to 10 teams)
+    if auc_row["auctioneer_id"] == user_id or user_id == SUPER_ADMIN_ID:
+        buttons, row = [], []
+        for t in teams_rows[:10]:
+            t_name = t["team_name"]
+            row.append(InlineKeyboardButton(f"🛡 {t_name}", callback_data=f"s11_pick_{auction_id}_{t_name}"))
+            if len(row) == 2:
+                buttons.append(row)
+                row = []
+        if row:
+            buttons.append(row)
         await update.message.reply_text(
-            f"❌ Your squad (*{team_name}*) only has {len(squad)} players. At least 11 players are required to set a Playing 11!",
+            f"🔨 *Select a team to set Playing 11 & Impact Players* (`{auction_id}`):",
+            reply_markup=InlineKeyboardMarkup(buttons),
             parse_mode=ParseMode.MARKDOWN
         )
         return
 
-    existing_xi = json.loads(team_row["playing_11"] or "[]")
-    existing_imp = json.loads(team_row["impact_players"] or "[]")
-    owned_ids = {p["player_id"] for p in squad}
-    existing_xi = [pid for pid in existing_xi if pid in owned_ids]
-    existing_imp = [pid for pid in existing_imp if pid in owned_ids and pid not in existing_xi]
+    team_row = next((t for t in teams_rows if t["owner_id"] == user_id), None)
+    if not team_row:
+        await update.message.reply_text(f"❌ You do not own a team in Auction `{auction_id}`.", parse_mode=ParseMode.MARKDOWN)
+        return
 
-    session = {
-        "auction_id": auction_id,
-        "team_name": team_name,
-        "stage": "XI",
-        "squad": squad,
-        "xi_ids": existing_xi,
-        "impact_ids": existing_imp,
-    }
-    set11_sessions[(chat_id, user_id)] = session
-
-    text, markup = render_set11_Menu(session)
-    await update.message.reply_text(text, reply_markup=markup, parse_mode=ParseMode.MARKDOWN)
+    await _start_set11_session_for_team(update, context, chat_id, user_id, auction_id, team_row["team_name"], edit_msg=False)
 
 def build_ranking_view(auction_id: str) -> Optional[Tuple[str, InlineKeyboardMarkup]]:
     conn = get_db_connection()
@@ -5101,12 +5148,31 @@ def build_ranking_view(auction_id: str) -> Optional[Tuple[str, InlineKeyboardMar
     if not auc_row or not teams:
         return None
 
+    conn_auto = get_db_connection()
     leaderboard = []
     for t in teams:
         xi_ids = json.loads(t["playing_11"] or "[]")
         imp_ids = json.loads(t["impact_players"] or "[]")
-        pts, _, subs, _ = calculate_effective_team_points(xi_ids, imp_ids)
-        leaderboard.append((t["team_name"], t["owner_name"], pts, subs, len(xi_ids) == 11))
+        has_xi = len(xi_ids) == 11
+        if has_xi:
+            pts, _, subs, _ = calculate_effective_team_points(xi_ids, imp_ids)
+        else:
+            squad_rows = conn_auto.execute("""
+                SELECT m.* FROM master_players m
+                JOIN auction_purchases ap ON m.player_id = ap.player_id
+                WHERE ap.auction_id = ? AND ap.team_name = ?
+                ORDER BY m.points DESC, m.player_id ASC
+            """, (auction_id, t["team_name"])).fetchall()
+            squad = [dict(r) for r in squad_rows]
+            ind_cnt = sum(1 for p in squad if p["nationality"].lower() == "indian")
+            if 11 <= len(squad) <= 15 and ind_cnt >= 7:
+                auto_xi_ids = [p["player_id"] for p in squad[:11]]
+                auto_imp_ids = [p["player_id"] for p in squad[11:15]]
+                pts, _, subs, _ = calculate_effective_team_points(auto_xi_ids, auto_imp_ids)
+            else:
+                pts, subs = 0.0, []
+        leaderboard.append((t["team_name"], t["owner_name"], pts, subs, has_xi))
+    conn_auto.close()
 
     leaderboard.sort(key=lambda x: x[2], reverse=True)
     lines = [
@@ -5329,6 +5395,11 @@ async def callback_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
     # 2. Interactive /set11 Callbacks
     if data.startswith("s11_"):
+        if data.startswith("s11_pick_"):
+            rest = data.replace("s11_pick_", "", 1)
+            auction_id, team_name = rest.split("_", 1)
+            await _start_set11_session_for_team(update, context, chat_id, user.id, auction_id, team_name, edit_msg=True)
+            return
         session = set11_sessions.get((chat_id, user.id))
         if not session:
             await query.answer("⚠️ This Playing 11 session has expired or belongs to another user. Run /set11 again.", show_alert=True)
