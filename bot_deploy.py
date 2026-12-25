@@ -3538,9 +3538,17 @@ def init_db():
             max_players INTEGER,
             min_players INTEGER,
             max_foreign INTEGER,
-            status TEXT
+            status TEXT,
+            post_trade_enabled INTEGER DEFAULT 0
         )
     """)
+    try:
+        c.execute("ALTER TABLE auctions ADD COLUMN post_trade_enabled INTEGER DEFAULT 0")
+    except Exception:
+        try:
+            db.conn.rollback()
+        except Exception:
+            pass
     c.execute("""
         CREATE TABLE IF NOT EXISTS auction_teams (
             auction_id TEXT,
@@ -3630,6 +3638,27 @@ class LiveAuction:
         self.active_msg_id: Optional[int] = None
 
 live_auctions: Dict[int, LiveAuction] = {}
+post_trades: Dict[str, dict] = {}
+pending_saved_replace: Dict[Tuple[int, int], Tuple[str, int, str]] = {}
+
+def _get_auction_row(auction_id: str):
+    conn = get_db_connection()
+    try:
+        return conn.execute("SELECT * FROM auctions WHERE auction_id = ?", (auction_id,)).fetchone()
+    finally:
+        conn.close()
+
+def _set_post_trade_enabled(auction_id: str, enabled: bool):
+    conn = get_db_connection()
+    try:
+        conn.execute(
+            "UPDATE auctions SET post_trade_enabled = ? WHERE auction_id = ?",
+            (1 if enabled else 0, auction_id)
+        )
+        conn.commit()
+    finally:
+        conn.close()
+
 set11_sessions: Dict[Tuple[int, int], dict] = {}
 
 # ==============================================================================
@@ -3825,16 +3854,15 @@ async def start_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
 # AUCTIONEER SETUP & OWNER MANAGEMENT
 # ==============================================================================
 def extract_target_user(update: Update, context: ContextTypes.DEFAULT_TYPE) -> Optional[Tuple[int, str]]:
-    if update.message.reply_to_message:
+    if update.message and update.message.reply_to_message:
         u = update.message.reply_to_message.from_user
         raw_name = f"@{u.username}" if u.username else u.full_name
         return u.id, escape_md(raw_name)
     if context.args:
-        arg = context.args[0]
-        if arg.isdigit():
-            return int(arg), escape_md(f"User_{arg}")
-        else:
-            return abs(hash(arg)) % (10**10), escape_md(arg)
+        for arg in context.args:
+            clean = arg.strip()
+            if clean.isdigit():
+                return int(clean), escape_md(f"User_{clean}")
     return None
 
 async def change_auctioneer_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
@@ -3945,14 +3973,75 @@ async def remove_owner_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
 async def replace_owner_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
     chat_id = update.effective_chat.id
+    user_id = update.effective_user.id
     auction = live_auctions.get(chat_id)
-    if not auction or auction.auctioneer_id != update.effective_user.id:
+
+    # Check if an auction_id was explicitly passed for a completed/saved auction
+    arg_auc_id = None
+    if context.args:
+        first_arg = context.args[0].strip().upper()
+        if first_arg.startswith("AUC-"):
+            arg_auc_id = first_arg
+
+    target = extract_target_user(update, context)
+
+    if arg_auc_id or not auction:
+        conn = get_db_connection()
+        if arg_auc_id:
+            auc_row = conn.execute("SELECT * FROM auctions WHERE auction_id = ?", (arg_auc_id,)).fetchone()
+        else:
+            auc_row = conn.execute(
+                "SELECT * FROM auctions WHERE chat_id = ? ORDER BY auction_id DESC LIMIT 1",
+                (chat_id,)
+            ).fetchone()
+        if not auc_row:
+            conn.close()
+            await update.message.reply_text(
+                "❌ Auction not found. Usage: `/replace_owner <auction_id>` (reply to new user or pass numeric user_id).",
+                parse_mode=ParseMode.MARKDOWN
+            )
+            return
+        if auc_row["auctioneer_id"] != user_id and user_id != SUPER_ADMIN_ID:
+            conn.close()
+            await update.message.reply_text("❌ Only the Auctioneer can replace owners.")
+            return
+        if not target:
+            conn.close()
+            await update.message.reply_text(
+                "❌ Reply to the new user's message or pass their numeric User ID: `/replace_owner <auction_id> <user_id>`",
+                parse_mode=ParseMode.MARKDOWN
+            )
+            return
+        teams_rows = conn.execute(
+            "SELECT * FROM auction_teams WHERE auction_id = ? ORDER BY team_name ASC",
+            (auc_row["auction_id"],)
+        ).fetchall()
+        conn.close()
+        if not teams_rows:
+            await update.message.reply_text(f"❌ No saved teams found in `{auc_row['auction_id']}`.", parse_mode=ParseMode.MARKDOWN)
+            return
+
+        pending_saved_replace[(chat_id, user_id)] = (auc_row["auction_id"], target[0], target[1])
+        buttons = [
+            [InlineKeyboardButton(
+                f"🔄 {t['team_name']} (Current: {unescape_md(t['owner_name'])})",
+                callback_data=f"rep_saved_{auc_row['auction_id']}_{t['team_name']}"
+            )]
+            for t in teams_rows
+        ]
+        await update.message.reply_text(
+            f"Select which team in `{auc_row['auction_id']}` *{target[1]}* will take over:",
+            reply_markup=InlineKeyboardMarkup(buttons),
+            parse_mode=ParseMode.MARKDOWN
+        )
+        return
+
+    if auction.auctioneer_id != user_id and user_id != SUPER_ADMIN_ID:
         await update.message.reply_text("❌ Only the Auctioneer can replace owners.")
         return
 
-    target = extract_target_user(update, context)
     if not target:
-        await update.message.reply_text("❌ Reply to the new user or mention them: `/replace_owner @new_user`", parse_mode=ParseMode.MARKDOWN)
+        await update.message.reply_text("❌ Reply to the new user's message or pass their numeric User ID: `/replace_owner <user_id>`", parse_mode=ParseMode.MARKDOWN)
         return
 
     auction.pending_replace_user = target
@@ -4671,12 +4760,135 @@ async def edit_team_add_text_handler(update: Update, context: ContextTypes.DEFAU
     )
 
 
+
+async def trade_toggle_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    chat_id = update.effective_chat.id
+    user_id = update.effective_user.id
+
+    auction_id = None
+    mode = None
+    for a in (context.args or []):
+        au = a.strip().upper()
+        if au.startswith("AUC-"):
+            auction_id = au
+        elif au in ("ON", "OFF"):
+            mode = au
+
+    conn = get_db_connection()
+    if auction_id:
+        auc_row = conn.execute("SELECT * FROM auctions WHERE auction_id = ?", (auction_id,)).fetchone()
+    else:
+        auc_row = conn.execute(
+            "SELECT * FROM auctions WHERE chat_id = ? ORDER BY auction_id DESC LIMIT 1",
+            (chat_id,)
+        ).fetchone()
+    conn.close()
+
+    if not auc_row:
+        await update.message.reply_text("❌ No saved auction found. Usage: `/trade_toggle <auction_id> on|off`", parse_mode=ParseMode.MARKDOWN)
+        return
+
+    if auc_row["auctioneer_id"] != user_id and user_id != SUPER_ADMIN_ID:
+        await update.message.reply_text("❌ Only the Auctioneer can toggle post-auction trading.")
+        return
+
+    curr = bool(auc_row["post_trade_enabled"]) if "post_trade_enabled" in auc_row.keys() else False
+    if mode == "ON":
+        new_state = True
+    elif mode == "OFF":
+        new_state = False
+    else:
+        new_state = not curr
+
+    _set_post_trade_enabled(auc_row["auction_id"], new_state)
+    status_txt = "ENABLED ✅" if new_state else "DISABLED ❌"
+    await update.message.reply_text(
+        f"🔁 Post-auction trading for `{auc_row['auction_id']}` is now *{status_txt}*.",
+        parse_mode=ParseMode.MARKDOWN
+    )
+
 async def trade_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
     chat_id = update.effective_chat.id
     user = update.effective_user
     auction = live_auctions.get(chat_id)
-    if not auction:
-        await update.message.reply_text("❌ No active auction in this chat.")
+
+    # Check if post-auction trade is requested with <auction_id>
+    args = list(context.args or [])
+    req_auc_id = None
+    if args and args[0].strip().upper().startswith("AUC-"):
+        req_auc_id = args.pop(0).strip().upper()
+
+    if req_auc_id or not auction:
+        conn = get_db_connection()
+        if req_auc_id:
+            auc_row = conn.execute("SELECT * FROM auctions WHERE auction_id = ?", (req_auc_id,)).fetchone()
+        else:
+            auc_row = conn.execute(
+                "SELECT * FROM auctions WHERE chat_id = ? ORDER BY auction_id DESC LIMIT 1",
+                (chat_id,)
+            ).fetchone()
+        if not auc_row:
+            conn.close()
+            await update.message.reply_text("❌ No active or saved auction found. Usage: `/trade <auction_id> <player_name_or_id>`", parse_mode=ParseMode.MARKDOWN)
+            return
+        enabled = bool(auc_row["post_trade_enabled"]) if "post_trade_enabled" in auc_row.keys() else False
+        if not enabled:
+            conn.close()
+            await update.message.reply_text(
+                f"❌ Post-auction trading is currently *DISABLED* for `{auc_row['auction_id']}`. Ask the Auctioneer to run `/trade_toggle {auc_row['auction_id']} on`.",
+                parse_mode=ParseMode.MARKDOWN
+            )
+            return
+        seller_row = conn.execute(
+            "SELECT * FROM auction_teams WHERE auction_id = ? AND owner_id = ?",
+            (auc_row["auction_id"], user.id)
+        ).fetchone()
+        if not seller_row:
+            conn.close()
+            await update.message.reply_text(f"❌ You do not own a team in `{auc_row['auction_id']}`.", parse_mode=ParseMode.MARKDOWN)
+            return
+        if not args:
+            conn.close()
+            await update.message.reply_text("📌 Usage: `/trade <auction_id> <player_name_or_id>`", parse_mode=ParseMode.MARKDOWN)
+            return
+        query = " ".join(args).strip().lstrip("#").lower()
+        rows = conn.execute("""
+            SELECT m.player_id, m.name, ap.sold_price
+            FROM auction_purchases ap
+            JOIN master_players m ON ap.player_id = m.player_id
+            WHERE ap.auction_id = ? AND ap.team_name = ?
+        """, (auc_row["auction_id"], seller_row["team_name"])).fetchall()
+        conn.close()
+        target_player = None
+        for r in rows:
+            if (query.isdigit() and int(r["player_id"]) == int(query)) or query in str(r["name"]).lower():
+                target_player = {"player_id": r["player_id"], "name": r["name"], "sold_price": float(r["sold_price"])}
+                break
+        if not target_player:
+            await update.message.reply_text(f"❌ That player is not in your team (*{seller_row['team_name']}*).", parse_mode=ParseMode.MARKDOWN)
+            return
+
+        trade_id = "POST-" + uuid.uuid4().hex[:7].upper()
+        post_trades[trade_id] = {
+            "auction_id": auc_row["auction_id"],
+            "seller_team": seller_row["team_name"],
+            "seller_id": user.id,
+            "seller_player": target_player,
+            "buyer_team": None,
+            "buyer_id": None,
+            "buyer_player": None,
+        }
+        kb = InlineKeyboardMarkup([[InlineKeyboardButton("➕ Add in my team", callback_data=f"ptrd_take_{trade_id}")]])
+        await update.message.reply_text(
+            f"🔁 *POST-AUCTION TRADE AVAILABLE!* (`{auc_row['auction_id']}`)\n"
+            f"━━━━━━━━━━━━━━━━━━━━\n"
+            f"👤 *Player:* *{escape_md(target_player['name'])}* (`#{target_player['player_id']}`)\n"
+            f"🛡 *From Team:* *{seller_row['team_name']}*\n"
+            f"💰 *Auction Price:* *{target_player['sold_price']:.1f} Cr*\n\n"
+            f"_Tap below to offer a player from your team in exchange:_",
+            reply_markup=kb,
+            parse_mode=ParseMode.MARKDOWN
+        )
         return
 
     seller_team = get_user_team(auction, user.id)
@@ -4684,11 +4896,11 @@ async def trade_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
         await update.message.reply_text("❌ Only registered Team Owners can trade players.")
         return
 
-    if not context.args:
+    if not args:
         await update.message.reply_text("📌 Usage: `/trade <player_name_or_id>`", parse_mode=ParseMode.MARKDOWN)
         return
 
-    query = " ".join(context.args).strip().lstrip("#").lower()
+    query = " ".join(args).strip().lstrip("#").lower()
     seller_squad = auction.teams[seller_team]["squad"]
     target_player = None
     for sp in seller_squad:
@@ -5562,6 +5774,190 @@ async def callback_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
         await query.edit_message_text(text, reply_markup=markup, parse_mode=ParseMode.MARKDOWN)
         return
 
+    # Post-auction owner replacement (saved DB)
+    if data.startswith("rep_saved_"):
+        rest = data.replace("rep_saved_", "", 1)
+        auction_id, team_name = rest.split("_", 1)
+        pending = pending_saved_replace.get((chat_id, user.id))
+        if not pending or pending[0] != auction_id:
+            await query.answer("Replacement request expired. Run /replace_owner again.", show_alert=True)
+            return
+        _, new_uid, new_uname = pending
+        conn = get_db_connection()
+        auc_row = conn.execute("SELECT * FROM auctions WHERE auction_id = ?", (auction_id,)).fetchone()
+        if not auc_row or (auc_row["auctioneer_id"] != user.id and user.id != SUPER_ADMIN_ID):
+            conn.close()
+            await query.answer("Only the Auctioneer can replace owners!", show_alert=True)
+            return
+        conn.execute(
+            "UPDATE auction_teams SET owner_id = ?, owner_name = ? WHERE auction_id = ? AND team_name = ?",
+            (new_uid, new_uname, auction_id, team_name)
+        )
+        conn.commit()
+        conn.close()
+        pending_saved_replace.pop((chat_id, user.id), None)
+        await query.answer("Owner updated!")
+        await query.edit_message_text(
+            f"🔄 Updated *{team_name}* owner in `{auction_id}` to *{new_uname}* (`{new_uid}`).",
+            parse_mode=ParseMode.MARKDOWN
+        )
+        return
+
+    # Post-auction DB-backed /trade callbacks
+    if data.startswith("ptrd_"):
+        if data.startswith("ptrd_take_"):
+            trade_id = data.replace("ptrd_take_", "", 1)
+            tr = post_trades.get(trade_id)
+            if not tr:
+                await query.answer("Trade expired or completed.", show_alert=True)
+                return
+            auc_id = tr["auction_id"]
+            conn = get_db_connection()
+            auc_row = conn.execute("SELECT * FROM auctions WHERE auction_id = ?", (auc_id,)).fetchone()
+            enabled = bool(auc_row["post_trade_enabled"]) if auc_row and "post_trade_enabled" in auc_row.keys() else False
+            if not enabled:
+                conn.close()
+                await query.answer("Post-auction trading is disabled!", show_alert=True)
+                return
+            buyer_row = conn.execute(
+                "SELECT * FROM auction_teams WHERE auction_id = ? AND owner_id = ?",
+                (auc_id, user.id)
+            ).fetchone()
+            if not buyer_row:
+                conn.close()
+                await query.answer("Only registered Team Owners can trade!", show_alert=True)
+                return
+            if buyer_row["team_name"] == tr["seller_team"]:
+                conn.close()
+                await query.answer("You cannot trade with yourself!", show_alert=True)
+                return
+            buyer_purse = float(buyer_row["remaining_purse"])
+            sp_price = float(tr["seller_player"]["sold_price"])
+            rows = conn.execute("""
+                SELECT m.player_id, m.name, ap.sold_price
+                FROM auction_purchases ap
+                JOIN master_players m ON ap.player_id = m.player_id
+                WHERE ap.auction_id = ? AND ap.team_name = ?
+            """, (auc_id, buyer_row["team_name"])).fetchall()
+            conn.close()
+            buttons = []
+            for r in rows:
+                bp_price = float(r["sold_price"])
+                if round(bp_price + buyer_purse, 2) >= round(sp_price, 2):
+                    buttons.append([InlineKeyboardButton(f"{r['name']} ({bp_price:.1f} Cr)", callback_data=f"ptrd_off_{trade_id}_{r['player_id']}")])
+            if not buttons:
+                await query.answer("No eligible player (offered price + remaining purse < target price)!", show_alert=True)
+                return
+            await query.answer()
+            await query.message.reply_text(
+                f"🔁 *{buyer_row['team_name']}*, select which player to offer for *{escape_md(tr['seller_player']['name'])}* ({sp_price:.1f} Cr):",
+                reply_markup=InlineKeyboardMarkup(buttons),
+                parse_mode=ParseMode.MARKDOWN
+            )
+            return
+
+        if data.startswith("ptrd_off_"):
+            rest = data.replace("ptrd_off_", "", 1)
+            trade_id, bp_id_str = rest.rsplit("_", 1)
+            bp_id = int(bp_id_str)
+            tr = post_trades.get(trade_id)
+            if not tr:
+                await query.answer("Trade expired.", show_alert=True)
+                return
+            auc_id = tr["auction_id"]
+            conn = get_db_connection()
+            buyer_row = conn.execute(
+                "SELECT * FROM auction_teams WHERE auction_id = ? AND owner_id = ?",
+                (auc_id, user.id)
+            ).fetchone()
+            if not buyer_row or buyer_row["team_name"] == tr["seller_team"]:
+                conn.close()
+                await query.answer("Invalid buyer.", show_alert=True)
+                return
+            bp_row = conn.execute("""
+                SELECT m.player_id, m.name, ap.sold_price
+                FROM auction_purchases ap
+                JOIN master_players m ON ap.player_id = m.player_id
+                WHERE ap.auction_id = ? AND ap.team_name = ? AND ap.player_id = ?
+            """, (auc_id, buyer_row["team_name"], bp_id)).fetchone()
+            conn.close()
+            if not bp_row:
+                await query.answer("Player not found in your squad.", show_alert=True)
+                return
+            buyer_purse = float(buyer_row["remaining_purse"])
+            sp_price = float(tr["seller_player"]["sold_price"])
+            bp_price = float(bp_row["sold_price"])
+            if round(bp_price + buyer_purse, 2) < round(sp_price, 2):
+                await query.answer("Purse limit would be breached!", show_alert=True)
+                return
+            tr["buyer_team"] = buyer_row["team_name"]
+            tr["buyer_id"] = user.id
+            tr["buyer_player"] = {"player_id": bp_row["player_id"], "name": bp_row["name"], "sold_price": bp_price}
+            confirm_kb = InlineKeyboardMarkup([
+                [
+                    InlineKeyboardButton("✅ Confirm Trade", callback_data=f"ptrd_ok_{trade_id}"),
+                    InlineKeyboardButton("❌ Reject", callback_data=f"ptrd_no_{trade_id}"),
+                ]
+            ])
+            await query.answer("Offer sent for confirmation!")
+            await query.edit_message_text(
+                f"🤝 *POST-AUCTION TRADE CONFIRMATION REQUIRED!*\n"
+                f"• *{tr['seller_team']}* gives: *{escape_md(tr['seller_player']['name'])}* ({sp_price:.1f} Cr)\n"
+                f"• *{tr['buyer_team']}* gives: *{escape_md(bp_row['name'])}* ({bp_price:.1f} Cr)\n"
+                f"Only *{tr['seller_team']}* owner can confirm or reject:",
+                reply_markup=confirm_kb,
+                parse_mode=ParseMode.MARKDOWN
+            )
+            return
+
+        if data.startswith("ptrd_ok_") or data.startswith("ptrd_no_"):
+            is_ok = data.startswith("ptrd_ok_")
+            trade_id = data.replace("ptrd_ok_" if is_ok else "ptrd_no_", "", 1)
+            tr = post_trades.get(trade_id)
+            if not tr:
+                await query.answer("Trade already processed or expired.", show_alert=True)
+                return
+            if user.id != tr["seller_id"]:
+                await query.answer(f"Only the owner of {tr['seller_team']} can confirm/reject!", show_alert=True)
+                return
+            if not is_ok:
+                post_trades.pop(trade_id, None)
+                await query.answer("Trade rejected.")
+                await query.edit_message_text("❌ *Trade rejected.*")
+                return
+            auc_id = tr["auction_id"]
+            sp = tr["seller_player"]
+            bp = tr["buyer_player"]
+            conn = get_db_connection()
+            s_team = conn.execute("SELECT * FROM auction_teams WHERE auction_id = ? AND team_name = ?", (auc_id, tr["seller_team"])).fetchone()
+            b_team = conn.execute("SELECT * FROM auction_teams WHERE auction_id = ? AND team_name = ?", (auc_id, tr["buyer_team"])).fetchone()
+            if not s_team or not b_team:
+                conn.close()
+                await query.answer("Teams not found.", show_alert=True)
+                return
+            diff = round(float(sp["sold_price"]) - float(bp["sold_price"]), 2)
+            s_purse = round(float(s_team["remaining_purse"]) + diff, 2)
+            b_purse = round(float(b_team["remaining_purse"]) - diff, 2)
+            if s_purse < 0 or b_purse < 0:
+                conn.close()
+                await query.answer("Purse limit would be breached!", show_alert=True)
+                return
+            conn.execute("UPDATE auction_purchases SET team_name = ? WHERE auction_id = ? AND player_id = ?", (tr["buyer_team"], auc_id, sp["player_id"]))
+            conn.execute("UPDATE auction_purchases SET team_name = ? WHERE auction_id = ? AND player_id = ?", (tr["seller_team"], auc_id, bp["player_id"]))
+            conn.execute("UPDATE auction_teams SET remaining_purse = ? WHERE auction_id = ? AND team_name = ?", (s_purse, auc_id, tr["seller_team"]))
+            conn.execute("UPDATE auction_teams SET remaining_purse = ? WHERE auction_id = ? AND team_name = ?", (b_purse, auc_id, tr["buyer_team"]))
+            conn.commit()
+            conn.close()
+            post_trades.pop(trade_id, None)
+            await query.answer("Trade completed!")
+            await query.edit_message_text(
+                f"✅ *POST-AUCTION TRADE COMPLETED!* (`{auc_id}`)\n"
+                f"• *{tr['seller_team']}* received *{escape_md(bp['name'])}* | Purse: `{s_purse:.1f} Cr`\n"
+                f"• *{tr['buyer_team']}* received *{escape_md(sp['name'])}* | Purse: `{b_purse:.1f} Cr`",
+                parse_mode=ParseMode.MARKDOWN
+            )
+            return
+
     auction = live_auctions.get(chat_id)
     if not auction:
         await query.answer("No active auction in this chat.", show_alert=True)
@@ -5986,6 +6382,7 @@ async def _run_bot_and_web():
     app.add_handler(CommandHandler(["sold", "Sold"], sold_cmd))
     app.add_handler(CommandHandler(["edit_team", "Edit_team"], edit_team_cmd))
     app.add_handler(CommandHandler(["trade", "Trade"], trade_cmd))
+    app.add_handler(CommandHandler(["trade_toggle", "toggle_trade"], trade_toggle_cmd))
     app.add_handler(MessageHandler(filters.TEXT & ~filters.COMMAND, edit_team_add_text_handler))
     app.add_handler(CallbackQueryHandler(callback_handler))
 
