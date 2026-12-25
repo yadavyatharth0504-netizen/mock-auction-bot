@@ -14,6 +14,8 @@ from telegram.ext import (
     Application,
     CommandHandler,
     CallbackQueryHandler,
+    MessageHandler,
+    filters,
     ContextTypes,
 )
 from telegram.constants import ParseMode
@@ -3612,6 +3614,8 @@ class LiveAuction:
 
         self.pending_owner: Optional[Tuple[int, str]] = None
         self.pending_replace_user: Optional[Tuple[int, str]] = None
+        self.pending_edit_team: Optional[str] = None
+        self.pending_trades: Dict[str, dict] = {}
 
         self.current_set_no: Optional[int] = None
         self.current_queue: List[dict] = []
@@ -3758,6 +3762,8 @@ async def help_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
         "• `/myteamlist` or `/myteamlist <auction_id>` - View your squad & live points (works in Group & Bot PM)\n"
         "• `/unsold_players` - Check list of all unsold players\n"
         "• `/set11` or `/set11 <auction_id>` - Interactive buttons to select Playing 11 & Impact Players\n"
+        "• `/bid <amount>` - Place bid on live player (min +0.5 Cr, max +5.0 Cr, step 0.5 Cr)\n"
+        "• `/trade <id or name>` - Put your player up for trade with other owners\n"
         "• `/ranking <auction_id>` - View live fantasy leaderboard with clickable team point buttons\n"
         "• `/top_players` - View top fantasy point scorers\n\n"
         "🔨 *Auctioneer Commands:*\n"
@@ -3773,6 +3779,8 @@ async def help_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
         "• `/skip_player` - Skip current player\n"
         "• `/bring_player <id or name>` - Bring specific player to bidding table\n"
         "• `/start_unsold_set` - Re-auction all unsold players\n"
+        "• `/sold <id or name> <price> <team>` - Directly assign a player to a team\n"
+        "• `/edit_team` - Edit any team (remove players or add players)\n"
         "• `/unsold <id or name>` - Remove player from a team & mark unsold (refunds purse)\n"
         "• `/pause_auction` & `/resume_auction` - Pause or resume live auction\n"
         "• `/end_auction` - Save final teams & auction data to database\n\n"
@@ -4032,19 +4040,9 @@ async def view_set_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
         if chunk:
             await update.message.reply_text("\n".join(chunk), parse_mode=ParseMode.MARKDOWN)
 
-def build_bidding_keyboard(has_bid: bool) -> InlineKeyboardMarkup:
-    buttons = [
-        [
-            InlineKeyboardButton("🔨 Start Bid (Base)" if not has_bid else "🔒 Base Bid Active", callback_data="bid_start"),
-            InlineKeyboardButton("↩️ Undo My Bid (3s)", callback_data="bid_undo"),
-        ],
-        [
-            InlineKeyboardButton("➕ 0.5 Cr", callback_data="bid_add_0.5"),
-            InlineKeyboardButton("➕ 1.0 Cr", callback_data="bid_add_1.0"),
-            InlineKeyboardButton("➕ 2.0 Cr", callback_data="bid_add_2.0"),
-        ]
-    ]
-    return InlineKeyboardMarkup(buttons)
+def build_bidding_keyboard(has_bid: bool) -> Optional[InlineKeyboardMarkup]:
+    # Button-based bidding replaced by /bid <amount> command
+    return None
 
 def format_player_caption(auction: LiveAuction, time_left: int) -> str:
     p = auction.active_player
@@ -4064,7 +4062,8 @@ def format_player_caption(auction: LiveAuction, time_left: int) -> str:
         f"💵 *Base Price:* {p['base_price']} Cr\n"
         f"━━━━━━━━━━━━━━━━━━━━\n"
         f"{status_line}\n"
-        f"⏳ *Time Remaining:* `{time_left} seconds`"
+        f"⏳ *Time Remaining:* `{time_left} seconds`\n"
+        f"💬 _Bid using `/bid <amount>` (Min +0.5 Cr, Max +5.0 Cr, step 0.5 Cr)_"
     )
 
 async def countdown_timer(context: ContextTypes.DEFAULT_TYPE, auction: LiveAuction):
@@ -4399,6 +4398,327 @@ async def end_auction_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
         f"`/set11 {auction.auction_id}` (or simply `/set11`)\n\n"
         f"📋 Check your saved team & live points anytime in PM with `/myteamlist {auction.auction_id}`\n"
         f"🏆 Check live rankings anytime with `/ranking {auction.auction_id}`",
+        parse_mode=ParseMode.MARKDOWN
+    )
+
+# ==============================================================================
+
+# ==============================================================================
+# /BID, /SOLD, /EDIT_TEAM, /TRADE COMMANDS
+# ==============================================================================
+async def bid_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    chat_id = update.effective_chat.id
+    user = update.effective_user
+    auction = live_auctions.get(chat_id)
+    if not auction:
+        await update.message.reply_text("❌ No active auction in this chat.")
+        return
+    if auction.paused:
+        await update.message.reply_text("⏸ Auction is currently paused!")
+        return
+    p = auction.active_player
+    if not p:
+        await update.message.reply_text("❌ No active player on the bidding table!")
+        return
+
+    team_name = get_user_team(auction, user.id)
+    if not team_name:
+        await update.message.reply_text("❌ Only registered Team Owners can bid!")
+        return
+
+    if not context.args:
+        await update.message.reply_text("📌 Usage: `/bid <amount>` (e.g., `/bid 4.5`)", parse_mode=ParseMode.MARKDOWN)
+        return
+
+    try:
+        new_bid = round(float(context.args[0]), 2)
+    except ValueError:
+        await update.message.reply_text("❌ Bid amount must be a number (e.g., `/bid 4.5`).", parse_mode=ParseMode.MARKDOWN)
+        return
+
+    # Must be a multiple of 0.5
+    if abs(round(new_bid * 2) - new_bid * 2) > 1e-6:
+        await update.message.reply_text("❌ Bid amount must be in multiples of `0.5` Cr (e.g., 2.0, 2.5, 3.0).", parse_mode=ParseMode.MARKDOWN)
+        return
+
+    base = float(p["base_price"])
+    if auction.current_bidder_team is None:
+        # First bid can be base price OR base + 0.5..5.0
+        if new_bid < base:
+            await update.message.reply_text(f"❌ Opening bid must be at least base price `{base:.1f} Cr`.", parse_mode=ParseMode.MARKDOWN)
+            return
+        inc = round(new_bid - base, 2)
+        if inc > 5.0:
+            await update.message.reply_text(f"❌ Maximum increment allowed is `+5.0 Cr` (max opening bid: `{base + 5.0:.1f} Cr`).", parse_mode=ParseMode.MARKDOWN)
+            return
+    else:
+        if auction.current_bidder_team == team_name:
+            await update.message.reply_text("⚠️ You already hold the highest bid!")
+            return
+        inc = round(new_bid - auction.current_bid, 2)
+        if inc < 0.5:
+            await update.message.reply_text(f"❌ Minimum increment is `+0.5 Cr`! Bid at least `{auction.current_bid + 0.5:.1f} Cr`.", parse_mode=ParseMode.MARKDOWN)
+            return
+        if inc > 5.0:
+            await update.message.reply_text(f"❌ Maximum increment is `+5.0 Cr` at a time! Max allowed: `{auction.current_bid + 5.0:.1f} Cr`.", parse_mode=ParseMode.MARKDOWN)
+            return
+
+    t_info = auction.teams[team_name]
+    current_squad_size = len(t_info["squad"])
+    if current_squad_size >= auction.max_players:
+        await update.message.reply_text(f"❌ Squad full ({auction.max_players}/{auction.max_players})!")
+        return
+    if new_bid > t_info["purse"]:
+        await update.message.reply_text(f"❌ Insufficient purse! You have `{t_info['purse']:.1f} Cr`.", parse_mode=ParseMode.MARKDOWN)
+        return
+
+    remaining_mandatory_after_this = max(0, auction.min_players - (current_squad_size + 1))
+    required_reserve = round(remaining_mandatory_after_this * 0.5, 2)
+    max_allowed_bid = round(t_info["purse"] - required_reserve, 2)
+    if new_bid > max_allowed_bid:
+        await update.message.reply_text(
+            f"❌ Max bid allowed is `{max_allowed_bid:.1f} Cr`! You must reserve `{required_reserve:.1f} Cr` to fill your minimum squad of {auction.min_players}.",
+            parse_mode=ParseMode.MARKDOWN
+        )
+        return
+
+    if p["nationality"].lower() == "foreigner":
+        f_cnt = sum(1 for x in t_info["squad"] if x["nationality"].lower() == "foreigner")
+        if f_cnt >= auction.max_foreign:
+            await update.message.reply_text(f"❌ Max Foreigner limit ({auction.max_foreign}) reached!")
+            return
+
+    has_wk = any(x["role"].lower() == "wicketkeeper" for x in t_info["squad"])
+    if not has_wk and current_squad_size == auction.max_players - 1 and p["role"].lower() != "wicketkeeper":
+        await update.message.reply_text("❌ Your last squad slot is reserved for a mandatory Wicketkeeper!")
+        return
+
+    auction.current_bid = new_bid
+    auction.current_bidder_team = team_name
+    auction.bid_history.append((team_name, new_bid, time.time()))
+
+    if auction.timer_task:
+        auction.timer_task.cancel()
+    auction.timer_task = asyncio.create_task(countdown_timer(context, auction))
+
+    try:
+        await context.bot.edit_message_text(
+            chat_id=chat_id,
+            message_id=auction.active_msg_id,
+            text=format_player_caption(auction, 20),
+            reply_markup=None,
+            parse_mode=ParseMode.MARKDOWN
+        )
+    except Exception:
+        pass
+    await update.message.reply_text(f"✅ Bid placed: *{new_bid:.1f} Cr* by *{team_name}* (Timer reset to 20s)", parse_mode=ParseMode.MARKDOWN)
+
+
+async def sold_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    chat_id = update.effective_chat.id
+    auction = live_auctions.get(chat_id)
+    if not auction or auction.auctioneer_id != update.effective_user.id:
+        await update.message.reply_text("❌ Only the active Auctioneer can use `/sold`.", parse_mode=ParseMode.MARKDOWN)
+        return
+    if len(context.args) < 3:
+        await update.message.reply_text("📌 Usage: `/sold <player_name_or_id> <price> <team_name>`", parse_mode=ParseMode.MARKDOWN)
+        return
+
+    team_arg = context.args[-1].upper()
+    matched_team = next((t for t in auction.teams if t.upper() == team_arg), None)
+    if not matched_team:
+        await update.message.reply_text(f"❌ Team `{team_arg}` not found in this auction.", parse_mode=ParseMode.MARKDOWN)
+        return
+
+    try:
+        price = round(float(context.args[-2]), 2)
+    except ValueError:
+        await update.message.reply_text("❌ Price must be a valid number.", parse_mode=ParseMode.MARKDOWN)
+        return
+
+    p_query = " ".join(context.args[:-2])
+    p = find_player_master(p_query, league=auction.league_type) or find_player_master(p_query)
+    if not p:
+        await update.message.reply_text("❌ Player not found.")
+        return
+
+    pid = p["player_id"]
+    if pid in auction.sold_player_ids:
+        await update.message.reply_text(f"❌ *{escape_md(p['name'])}* is already sold!", parse_mode=ParseMode.MARKDOWN)
+        return
+
+    t_info = auction.teams[matched_team]
+    if price > t_info["purse"]:
+        await update.message.reply_text(f"❌ Insufficient purse for *{matched_team}* (`{t_info['purse']:.1f} Cr` left).", parse_mode=ParseMode.MARKDOWN)
+        return
+
+    bought = dict(p)
+    bought["sold_price"] = price
+    t_info["squad"].append(bought)
+    t_info["purse"] = round(t_info["purse"] - price, 2)
+    auction.sold_player_ids.add(pid)
+    if pid in auction.unsold_player_ids:
+        auction.unsold_player_ids.remove(pid)
+    if auction.active_player and auction.active_player["player_id"] == pid:
+        if auction.timer_task:
+            auction.timer_task.cancel()
+        auction.active_player = None
+
+    await update.message.reply_text(
+        f"✅ *SOLD DIRECTLY!*\n👤 *{escape_md(p['name'])}* (`#{pid}`)\n🛡 *Team:* *{matched_team}*\n💰 *Price:* *{price:.1f} Cr*\n🏦 *Remaining Purse:* {t_info['purse']:.1f} Cr",
+        parse_mode=ParseMode.MARKDOWN
+    )
+
+
+async def edit_team_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    chat_id = update.effective_chat.id
+    auction = live_auctions.get(chat_id)
+    if not auction or auction.auctioneer_id != update.effective_user.id:
+        await update.message.reply_text("❌ Only the active Auctioneer can use `/edit_team`.", parse_mode=ParseMode.MARKDOWN)
+        return
+    if not auction.teams:
+        await update.message.reply_text("❌ No teams registered yet.")
+        return
+
+    buttons, row = [], []
+    for t_name in auction.teams.keys():
+        row.append(InlineKeyboardButton(f"🛡 {t_name}", callback_data=f"edteam_sel_{t_name}"))
+        if len(row) == 3:
+            buttons.append(row)
+            row = []
+    if row:
+        buttons.append(row)
+
+    await update.message.reply_text(
+        "🛠 *Select a team to edit:*",
+        reply_markup=InlineKeyboardMarkup(buttons),
+        parse_mode=ParseMode.MARKDOWN
+    )
+
+
+def render_edit_team_menu(auction: LiveAuction, team_name: str) -> Tuple[str, InlineKeyboardMarkup]:
+    info = auction.teams[team_name]
+    squad = info["squad"]
+    text = (
+        f"🛠 *EDIT TEAM: {team_name}* (Purse: `{info['purse']:.1f} Cr` | Squad: `{len(squad)}/{auction.max_players}`)\n"
+        f"_Click ❌ to remove a player, or add a new player below:_"
+    )
+    buttons = []
+    for p in squad:
+        buttons.append([
+            InlineKeyboardButton(
+                f"{p['name']} ({p['sold_price']:.1f} Cr) ❌",
+                callback_data=f"edteam_rm_{team_name}_{p['player_id']}"
+            )
+        ])
+    buttons.append([InlineKeyboardButton("➕ Add Players", callback_data=f"edteam_add_{team_name}")])
+    buttons.append([InlineKeyboardButton("⬅️ Back to Teams", callback_data="edteam_back")])
+    return text, InlineKeyboardMarkup(buttons)
+
+
+async def edit_team_add_text_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    chat_id = update.effective_chat.id
+    auction = live_auctions.get(chat_id)
+    if not auction or not auction.pending_edit_team:
+        return
+    if update.effective_user.id != auction.auctioneer_id:
+        return
+
+    txt = (update.message.text or "").strip()
+    if not txt or txt.startswith("/"):
+        return
+
+    parts = txt.split()
+    if len(parts) < 2:
+        await update.message.reply_text("📌 Reply format: `<player_id_or_name> <price>` (e.g., `18 12.5`)", parse_mode=ParseMode.MARKDOWN)
+        return
+
+    try:
+        price = round(float(parts[-1]), 2)
+    except ValueError:
+        await update.message.reply_text("❌ Last value must be the price (e.g., `Virat Kohli 12.5`).", parse_mode=ParseMode.MARKDOWN)
+        return
+
+    team_name = auction.pending_edit_team
+    p_query = " ".join(parts[:-1])
+    p = find_player_master(p_query, league=auction.league_type) or find_player_master(p_query)
+    if not p:
+        await update.message.reply_text("❌ Player not found.")
+        return
+
+    pid = p["player_id"]
+    if pid in auction.sold_player_ids:
+        await update.message.reply_text(f"❌ *{escape_md(p['name'])}* is already in a team!", parse_mode=ParseMode.MARKDOWN)
+        return
+
+    t_info = auction.teams[team_name]
+    if price > t_info["purse"]:
+        await update.message.reply_text(f"❌ Insufficient purse for *{team_name}* (`{t_info['purse']:.1f} Cr`).", parse_mode=ParseMode.MARKDOWN)
+        return
+
+    bought = dict(p)
+    bought["sold_price"] = price
+    t_info["squad"].append(bought)
+    t_info["purse"] = round(t_info["purse"] - price, 2)
+    auction.sold_player_ids.add(pid)
+    if pid in auction.unsold_player_ids:
+        auction.unsold_player_ids.remove(pid)
+
+    auction.pending_edit_team = None
+    await update.message.reply_text(
+        f"✅ Added *{escape_md(p['name'])}* (`#{pid}`) to *{team_name}* for *{price:.1f} Cr*.\nRemaining purse: `{t_info['purse']:.1f} Cr`",
+        parse_mode=ParseMode.MARKDOWN
+    )
+
+
+async def trade_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    chat_id = update.effective_chat.id
+    user = update.effective_user
+    auction = live_auctions.get(chat_id)
+    if not auction:
+        await update.message.reply_text("❌ No active auction in this chat.")
+        return
+
+    seller_team = get_user_team(auction, user.id)
+    if not seller_team:
+        await update.message.reply_text("❌ Only registered Team Owners can trade players.")
+        return
+
+    if not context.args:
+        await update.message.reply_text("📌 Usage: `/trade <player_name_or_id>`", parse_mode=ParseMode.MARKDOWN)
+        return
+
+    query = " ".join(context.args).strip().lstrip("#").lower()
+    seller_squad = auction.teams[seller_team]["squad"]
+    target_player = None
+    for sp in seller_squad:
+        if (query.isdigit() and sp["player_id"] == int(query)) or query in sp["name"].lower():
+            target_player = sp
+            break
+
+    if not target_player:
+        await update.message.reply_text(f"❌ That player is not in your team (*{seller_team}*).", parse_mode=ParseMode.MARKDOWN)
+        return
+
+    trade_id = uuid.uuid4().hex[:8].upper()
+    auction.pending_trades[trade_id] = {
+        "seller_team": seller_team,
+        "seller_id": user.id,
+        "seller_player": target_player,
+        "buyer_team": None,
+        "buyer_id": None,
+        "buyer_player": None,
+    }
+
+    kb = InlineKeyboardMarkup([[InlineKeyboardButton("➕ Add in my team", callback_data=f"trd_take_{trade_id}")]])
+    await update.message.reply_text(
+        f"🔁 *PLAYER AVAILABLE FOR TRADE!*\n"
+        f"━━━━━━━━━━━━━━━━━━━━\n"
+        f"👤 *Player:* *{escape_md(target_player['name'])}* (`#{target_player['player_id']}`)\n"
+        f"🛡 *From Team:* *{seller_team}*\n"
+        f"💰 *Auction Price:* *{target_player['sold_price']:.1f} Cr*\n\n"
+        f"_Tap below to offer a player from your team in exchange (purse limit must not breach):_",
+        reply_markup=kb,
         parse_mode=ParseMode.MARKDOWN
     )
 
@@ -5215,6 +5535,215 @@ async def callback_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
                 await query.edit_message_text(f"🔄 Replaced *{old_name}* with *{u_name}* as owner of *{t_name}*!", parse_mode=ParseMode.MARKDOWN)
         return
 
+    # 6.5. /edit_team Callbacks (Auctioneer Only)
+    if data.startswith("edteam_"):
+        if user.id != auction.auctioneer_id:
+            await query.answer("Only the Auctioneer can edit teams!", show_alert=True)
+            return
+        if data == "edteam_back":
+            buttons, row = [], []
+            for t_name in auction.teams.keys():
+                row.append(InlineKeyboardButton(f"🛡 {t_name}", callback_data=f"edteam_sel_{t_name}"))
+                if len(row) == 3:
+                    buttons.append(row)
+                    row = []
+            if row:
+                buttons.append(row)
+            await query.answer()
+            await query.edit_message_text("🛠 *Select a team to edit:*", reply_markup=InlineKeyboardMarkup(buttons), parse_mode=ParseMode.MARKDOWN)
+            return
+        if data.startswith("edteam_sel_"):
+            t_name = data.replace("edteam_sel_", "", 1)
+            if t_name not in auction.teams:
+                await query.answer("Team not found.", show_alert=True)
+                return
+            text, markup = render_edit_team_menu(auction, t_name)
+            await query.answer()
+            await query.edit_message_text(text, reply_markup=markup, parse_mode=ParseMode.MARKDOWN)
+            return
+        if data.startswith("edteam_rm_"):
+            rest = data.replace("edteam_rm_", "", 1)
+            t_name, pid_str = rest.rsplit("_", 1)
+            pid = int(pid_str)
+            p = next((x for x in auction.teams.get(t_name, {}).get("squad", []) if x["player_id"] == pid), None)
+            if not p:
+                await query.answer("Player not found in team.", show_alert=True)
+                return
+            confirm_kb = InlineKeyboardMarkup([
+                [
+                    InlineKeyboardButton("✅ Confirm Remove", callback_data=f"edteam_rmok_{t_name}_{pid}"),
+                    InlineKeyboardButton("Cancel", callback_data=f"edteam_sel_{t_name}"),
+                ]
+            ])
+            await query.answer()
+            await query.edit_message_text(
+                f"⚠️ Remove *{escape_md(p['name'])}* ({p['sold_price']:.1f} Cr) from *{t_name}*?",
+                reply_markup=confirm_kb,
+                parse_mode=ParseMode.MARKDOWN
+            )
+            return
+        if data.startswith("edteam_rmok_"):
+            rest = data.replace("edteam_rmok_", "", 1)
+            t_name, pid_str = rest.rsplit("_", 1)
+            pid = int(pid_str)
+            info = auction.teams.get(t_name)
+            if info:
+                p = next((x for x in info["squad"] if x["player_id"] == pid), None)
+                if p:
+                    info["squad"].remove(p)
+                    info["purse"] = round(info["purse"] + p["sold_price"], 2)
+                    auction.sold_player_ids.discard(pid)
+                    if pid not in auction.unsold_player_ids:
+                        auction.unsold_player_ids.append(pid)
+            text, markup = render_edit_team_menu(auction, t_name)
+            await query.answer("Removed!")
+            await query.edit_message_text(text, reply_markup=markup, parse_mode=ParseMode.MARKDOWN)
+            return
+        if data.startswith("edteam_add_"):
+            t_name = data.replace("edteam_add_", "", 1)
+            auction.pending_edit_team = t_name
+            await query.answer()
+            await query.message.reply_text(
+                f"➕ Send a message in chat with `<player_id_or_name> <price>` to add a player to *{t_name}*.",
+                parse_mode=ParseMode.MARKDOWN
+            )
+            return
+
+    # 6.6. /trade Callbacks
+    if data.startswith("trd_"):
+        if data.startswith("trd_take_"):
+            trade_id = data.replace("trd_take_", "", 1)
+            tr = auction.pending_trades.get(trade_id)
+            if not tr:
+                await query.answer("Trade expired or completed.", show_alert=True)
+                return
+            buyer_team = get_user_team(auction, user.id)
+            if not buyer_team:
+                await query.answer("Only registered Team Owners can trade!", show_alert=True)
+                return
+            if buyer_team == tr["seller_team"]:
+                await query.answer("You cannot trade with yourself!", show_alert=True)
+                return
+            buyer_info = auction.teams[buyer_team]
+            sp = tr["seller_player"]
+            buttons = []
+            for bp in buyer_info["squad"]:
+                # Offered player's price + buyer remaining purse must be >= seller player's price
+                if round(bp["sold_price"] + buyer_info["purse"], 2) >= round(sp["sold_price"], 2):
+                    buttons.append([
+                        InlineKeyboardButton(
+                            f"{bp['name']} ({bp['sold_price']:.1f} Cr)",
+                            callback_data=f"trd_off_{trade_id}_{bp['player_id']}"
+                        )
+                    ])
+            if not buttons:
+                await query.answer("No eligible player (offered price + remaining purse < target player price)!", show_alert=True)
+                return
+            await query.answer()
+            await query.message.reply_text(
+                f"🔁 *{buyer_team}*, select which player to offer for *{escape_md(sp['name'])}* ({sp['sold_price']:.1f} Cr):",
+                reply_markup=InlineKeyboardMarkup(buttons),
+                parse_mode=ParseMode.MARKDOWN
+            )
+            return
+
+        if data.startswith("trd_off_"):
+            rest = data.replace("trd_off_", "", 1)
+            trade_id, bp_id_str = rest.split("_", 1)
+            bp_id = int(bp_id_str)
+            tr = auction.pending_trades.get(trade_id)
+            if not tr:
+                await query.answer("Trade expired.", show_alert=True)
+                return
+            buyer_team = get_user_team(auction, user.id)
+            if not buyer_team or buyer_team == tr["seller_team"]:
+                await query.answer("Invalid buyer.", show_alert=True)
+                return
+            buyer_info = auction.teams[buyer_team]
+            bp = next((x for x in buyer_info["squad"] if x["player_id"] == bp_id), None)
+            if not bp:
+                await query.answer("Player not found in your squad.", show_alert=True)
+                return
+            sp = tr["seller_player"]
+            if round(bp["sold_price"] + buyer_info["purse"], 2) < round(sp["sold_price"], 2):
+                await query.answer("Purse limit would be breached!", show_alert=True)
+                return
+
+            tr["buyer_team"] = buyer_team
+            tr["buyer_id"] = user.id
+            tr["buyer_player"] = bp
+
+            confirm_kb = InlineKeyboardMarkup([
+                [
+                    InlineKeyboardButton("✅ Confirm Trade", callback_data=f"trd_ok_{trade_id}"),
+                    InlineKeyboardButton("❌ Reject", callback_data=f"trd_no_{trade_id}"),
+                ]
+            ])
+            await query.answer("Offer sent for confirmation!")
+            await query.edit_message_text(
+                f"🤝 *TRADE CONFIRMATION REQUIRED!*\n"
+                f"━━━━━━━━━━━━━━━━━━━━\n"
+                f"• *{tr['seller_team']}* gives: *{escape_md(sp['name'])}* ({sp['sold_price']:.1f} Cr)\n"
+                f"• *{buyer_team}* gives: *{escape_md(bp['name'])}* ({bp['sold_price']:.1f} Cr)\n\n"
+                f"Only *{tr['seller_team']}* owner can confirm or reject this trade:",
+                reply_markup=confirm_kb,
+                parse_mode=ParseMode.MARKDOWN
+            )
+            return
+
+        if data.startswith("trd_ok_") or data.startswith("trd_no_"):
+            is_ok = data.startswith("trd_ok_")
+            trade_id = data.replace("trd_ok_" if is_ok else "trd_no_", "", 1)
+            tr = auction.pending_trades.get(trade_id)
+            if not tr:
+                await query.answer("Trade already processed or expired.", show_alert=True)
+                return
+            if user.id != tr["seller_id"]:
+                await query.answer(f"Only the owner of {tr['seller_team']} can confirm/reject!", show_alert=True)
+                return
+            if not is_ok:
+                auction.pending_trades.pop(trade_id, None)
+                await query.answer("Trade rejected.")
+                await query.edit_message_text("❌ *Trade rejected.*")
+                return
+
+            s_info = auction.teams[tr["seller_team"]]
+            b_info = auction.teams[tr["buyer_team"]]
+            sp = tr["seller_player"]
+            bp = tr["buyer_player"]
+
+            if sp not in s_info["squad"] or bp not in b_info["squad"]:
+                auction.pending_trades.pop(trade_id, None)
+                await query.answer("One of the players is no longer in the squad.", show_alert=True)
+                return
+
+            # Purse adjustment: difference in auction prices
+            diff = round(sp["sold_price"] - bp["sold_price"], 2)
+            # If sp > bp, buyer pays diff to seller; if bp > sp, seller pays |diff| to buyer
+            if diff > 0 and b_info["purse"] < diff:
+                await query.answer("Buyer does not have enough purse left!", show_alert=True)
+                return
+            if diff < 0 and s_info["purse"] < abs(diff):
+                await query.answer("Seller does not have enough purse left!", show_alert=True)
+                return
+
+            s_info["squad"].remove(sp)
+            b_info["squad"].remove(bp)
+            s_info["squad"].append(bp)
+            b_info["squad"].append(sp)
+            b_info["purse"] = round(b_info["purse"] - diff, 2)
+            s_info["purse"] = round(s_info["purse"] + diff, 2)
+            auction.pending_trades.pop(trade_id, None)
+
+            await query.answer("Trade completed!")
+            await query.edit_message_text(
+                f"✅ *TRADE COMPLETED!*\n"
+                f"• *{tr['seller_team']}* received *{escape_md(bp['name'])}* ({bp['sold_price']:.1f} Cr) | Purse: `{s_info['purse']:.1f} Cr`\n"
+                f"• *{tr['buyer_team']}* received *{escape_md(sp['name'])}* ({sp['sold_price']:.1f} Cr) | Purse: `{b_info['purse']:.1f} Cr`",
+                parse_mode=ParseMode.MARKDOWN
+            )
+            return
+
     # 7. Live Bidding Buttons
     if data.startswith("bid_"):
         if auction.paused:
@@ -5382,6 +5911,11 @@ async def _run_bot_and_web():
     app.add_handler(CommandHandler(["add_points"], add_points_cmd))
     app.add_handler(CommandHandler(["set_points"], set_points_cmd))
     app.add_handler(CommandHandler(["top_players"], top_players_cmd))
+    app.add_handler(CommandHandler(["bid", "Bid"], bid_cmd))
+    app.add_handler(CommandHandler(["sold", "Sold"], sold_cmd))
+    app.add_handler(CommandHandler(["edit_team", "Edit_team"], edit_team_cmd))
+    app.add_handler(CommandHandler(["trade", "Trade"], trade_cmd))
+    app.add_handler(MessageHandler(filters.TEXT & ~filters.COMMAND, edit_team_add_text_handler))
     app.add_handler(CallbackQueryHandler(callback_handler))
 
     async with app:
